@@ -136,7 +136,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let alert = NSAlert()
         alert.icon = SailIcon.image(raised: true, size: 128, template: false)
         alert.messageText = "Full Sail"
-        alert.informativeText = "Keep your Mac running so your agents can keep working in the background, even while the screen is locked.\n\nRaise Sails (turn on) to keep the Mac awake, including with the lid closed. Lower Sails (turn off) to return to normal sleep.\n\nUse Lock Screen when you step away; your agents can keep working behind the lock screen. Full Sail preserves your Mac’s lock settings. Automatic locking still depends on those settings.\n\nBased on Chris Pennello’s chris-cafe, with timed sessions and its original temperature safeguard. Sail icon inspired by Wholesail.\nVersion 0.1.1"
+        alert.informativeText = "Keep your Mac running so your agents can keep working in the background, even while the screen is locked.\n\nRaise Sails (turn on) to keep the Mac awake, including with the lid closed. Lower Sails (turn off) to return to normal sleep.\n\nUse Lock Screen when you step away; your agents can keep working behind the lock screen. Full Sail preserves your Mac’s lock settings. Automatic locking still depends on those settings.\n\nBased on Chris Pennello’s chris-cafe, with timed sessions and its original temperature safeguard. Sail icon inspired by Wholesail.\nVersion 0.1.2"
         alert.addButton(withTitle: "Done"); alert.addButton(withTitle: "View Source")
         NSApp.activate(ignoringOtherApps: true)
         if alert.runModal() == .alertSecondButtonReturn {

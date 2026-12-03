@@ -26,8 +26,8 @@ class EngineTests(unittest.TestCase):
     def setUp(self):
         self.g = definitions()
 
-    def result(self, output='', status=0):
-        return subprocess.CompletedProcess([], status, output, '')
+    def result(self, output='', status=0, stderr=''):
+        return self.g['Probe'](status, output, stderr, 0.0, None)
 
     def test_missing_lid_is_different_from_failed_probe(self):
         self.g['clamshell'] = lambda: self.result()
@@ -37,18 +37,31 @@ class EngineTests(unittest.TestCase):
 
     def test_unknown_power_arms_guard_even_with_lid_open(self):
         self.g['lidded'] = True
-        self.g['on_battery'] = lambda: None
-        self.assertEqual(self.g['carveout'](False), self.g['MURK'])
+        self.g['lid_state'] = lambda: (False, None)
+        self.g['power_state'] = lambda: (None, 'power: no power source from pmset')
+        why, murk = self.g['carveout']()
+        self.assertEqual(why, self.g['MURK'])
+        self.assertIn('pmset', murk)
 
     def test_ac_and_open_lid_carveouts(self):
         self.g['lidded'] = True
-        self.g['on_battery'] = lambda: False
-        self.assertEqual(self.g['carveout'](True), self.g['AC'])
-        self.assertEqual(self.g['carveout'](False), self.g['LID'])
+        self.g['power_state'] = lambda: (False, None)
+        self.g['lid_state'] = lambda: (True, None)
+        self.assertEqual(self.g['carveout'](), (self.g['AC'], None))
+        self.g['lid_state'] = lambda: (False, None)
+        self.assertEqual(self.g['carveout'](), (self.g['LID'], None))
 
     def test_invalid_pressure_never_counts_as_cool(self):
-        self.g['sudo'] = lambda _: self.result('Current pressure level: Unknown')
-        self.assertIsNone(self.g['pressure']())
+        for old in ['Unknown', 'Serious', 'Critical', 'Fair']:
+            self.g['sudo'] = lambda _, old=old: self.result(f'Current pressure level: {old}')
+            level, cause, _ = self.g['pressure']()
+            self.assertIsNone(level)
+            self.assertIn('unknown pressure level', cause)
+
+    def test_powermetrics_level_names_are_read(self):
+        for name in ['Nominal', 'Moderate', 'Heavy', 'Trapping']:
+            self.g['sudo'] = lambda _, name=name: self.result(f'Current pressure level: {name}')
+            self.assertEqual(self.g['pressure'](), (name, None, False))
 
     def test_display_inventory_failure_does_not_blank(self):
         for output in ['', '{}', '{"SPDisplaysDataType": []}']:
@@ -90,15 +103,16 @@ class EngineTests(unittest.TestCase):
             'take_lock': lambda: io.StringIO(),
             'has_lid': lambda: True,
             'lid_closed': lambda: True,
-            'on_battery': lambda: True,
-            'waketime': lambda: 'same-wake',
+            'lid_state': lambda: (True, None),
+            'power_state': lambda: (True, None),
+            'waketime': lambda: ('same-wake', None),
             'override_set': lambda: True,
             'blank_if_shut': lambda *_: False,
             'say': lambda message, mark=g['CUP']: events.append((mark, message)),
         })
         # Initial pressure check plus one value per tick; no real waiting.
         samples = iter(['Nominal'] + levels)
-        g['pressure'] = lambda: next(samples)
+        g['pressure'] = lambda: (lambda level: (level, None if level else 'unreadable', False))(next(samples))
         ticks = iter(range(0, 10000, 61))
         g['args'].interval = 60
         parent_checks = iter([False, True]) if orphaned else None
@@ -117,8 +131,8 @@ class EngineTests(unittest.TestCase):
                 exec(compile(source, str(SOURCE), 'exec'), g)
         return calls, events, exit_result.exception.code
 
-    def test_critical_releases_override_before_sleep(self):
-        calls, _, status = self.run_loop(['Critical'])
+    def test_trapping_releases_override_before_sleep(self):
+        calls, _, status = self.run_loop(['Trapping'])
         self.assertEqual(status, 125)
         self.assertEqual(calls, [self.g['HOLD'], self.g['RELEASE'], self.g['SLEEPNOW']])
 
@@ -127,15 +141,19 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertEqual(calls, [self.g['HOLD'], self.g['RELEASE']])
 
-    def test_three_serious_samples_trigger_sleep(self):
-        calls, _, status = self.run_loop(['Serious'] * 3)
+    def test_three_heavy_samples_trigger_sleep(self):
+        calls, _, status = self.run_loop(['Heavy'] * 3)
         self.assertEqual(status, 125)
         self.assertEqual(calls[-2:], [self.g['RELEASE'], self.g['SLEEPNOW']])
 
     def test_cool_reading_resets_hot_streak(self):
-        _, events, status = self.run_loop(['Serious', 'Serious', 'Nominal', 'Serious', 'Serious', 'Critical'])
+        _, events, status = self.run_loop(['Heavy', 'Heavy', 'Nominal', 'Heavy', 'Heavy', 'Trapping'])
         self.assertEqual(status, 125)
-        self.assertTrue(any('Critical' in message for _, message in events))
+        self.assertTrue(any('Trapping' in message for _, message in events))
+
+    def test_moderate_is_not_hot(self):
+        _, _, status = self.run_loop(['Moderate'] * 4 + ['Trapping'])
+        self.assertEqual(status, 125)
 
     def test_three_unreadable_samples_release_without_forcing_sleep(self):
         calls, _, status = self.run_loop([None] * 3)

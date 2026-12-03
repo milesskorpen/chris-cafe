@@ -169,9 +169,10 @@ television line. `ioreg` exits 0 with no output when the key is absent,
 which is how absence is told apart from a failed read.
 
 When chris-cafe cannot read the lid state or the power source, it arms
-the safeguard instead of disarming it, and prints the shrug line. An
-unnecessary sleep is recoverable and an overheating bag is not. A probe
-that fails or times out must never look like a confident answer.
+the safeguard instead of disarming it, and prints the shrug line. That
+line names each probe that failed and its cause. An unnecessary sleep is
+recoverable and an overheating bag is not. A probe that fails or times
+out must never look like a confident answer.
 
 ## The display policy
 
@@ -241,6 +242,20 @@ Every probe runs with a 20-second timeout, and a timeout counts as a
 failed probe. Without one, a wedged `system_profiler` would stall the
 loop with the override held and no thermal sampling at all.
 
+Every line about a failed call names its cause. The cause gives the exit
+status or the signal that stopped the program, and the time the call
+took. It also gives the last line that the program wrote to stderr. A
+timeout reads "no answer" with the probe timeout, and a program that
+cannot start gives the error from the operating system. A call that
+succeeds with output that chris-cafe cannot read gets a line that says
+what is missing. Control characters in that text print as question
+marks, because a terminal acts on an escape sequence.
+
+The light-bulb line about `/etc/sudoers.d/chris-cafe` appears only when
+sudo itself refuses the call, or when sudo reports a problem with a
+sudoers file. A different failure, such as a timeout under heavy load,
+has a different cure, and that line would send you to the wrong place.
+
 A sleep shorter than five seconds is not detected. The gap between the
 two clocks has to clear that threshold before the `kern.waketime` check
 runs at all.
@@ -288,20 +303,54 @@ can write that file and a terminal acts on an escape sequence.
 ## The thermal safeguard
 
 While the safeguard is armed, chris-cafe reads the thermal pressure
-level from powermetrics. The levels are Nominal, Fair, Serious and
-Critical. A Critical sample puts the machine to sleep at once. A Serious
-sample must repeat TRIPS times in a row first, because a heavy build,
-such as a Monolith compile, reaches Serious for a short time with no
-risk. A cooler sample resets the count, and so does a change in the
-carve-out state.
+level from powermetrics. powermetrics prints a name from the
+`OSThermalPressureLevel` enum in the SDK header
+`libkern/OSThermalNotification.h`, and chris-cafe accepts every name in
+that enum:
 
-Before it sleeps the machine, chris-cafe stops COMMAND, releases the
-override, and then runs `pmset sleepnow`. The order is necessary,
-because sleepnow does nothing while the override is set.
+```
+level     action
+Nominal   none
+Light     none
+Moderate  none
+Heavy     sleep after TRIPS samples in a row
+Trapping  sleep at once
+Sleeping  sleep at once
+```
+
+Moderate is the usual level under heavy work, so it never causes sleep.
+Heavy must repeat TRIPS times in a row. A heavy build, such as a
+Monolith compile, can reach Heavy for a short time with no risk. A
+sample below Heavy resets the count, and so does a change that arms or
+disarms the safeguard. A change between the armed states, such as a lid
+probe that fails and then works again, keeps the count. Otherwise a
+flapping probe would hold the count below TRIPS forever.
+
+Trapping and Sleeping cause sleep at once. Trapping is the level below
+Sleeping, where macOS sleeps the machine itself. In a closed bag, a wait
+of TRIPS samples at Trapping only adds heat, and the override must not
+be what keeps the machine awake. Light is in the enum only for other
+platforms, and macOS does not print it. chris-cafe accepts it so that a cool reading can
+never count as a failed read. A name outside the enum counts as a failed
+read, and the failure line quotes the name.
+
+CAUTION: Fair, Serious and Critical, the names of
+`NSProcessInfo.ThermalState`, look correct and are not. powermetrics
+never prints them. With those names in the script, every reading above
+Nominal counts as a failed read, and the safeguard can never cause
+sleep.
+
+Before it sleeps the machine, chris-cafe releases the override and then
+runs `pmset sleepnow`. The order is necessary, because sleepnow does
+nothing while the override is set. COMMAND stops after that, because a
+command can ignore a signal and the sleep must not wait for it.
 
 chris-cafe also stops when it cannot read the level TRIPS times in a
 row. Without the sample there is no safeguard, and the override must not
-stay in place without one.
+stay in place without one. Each failed read prints a shrug line with its
+cause and the count so far, also without `-v`. The first good sample
+after a failed read prints the bar-chart line, so a recovery is visible
+too.
 
 ## What happens when the machine sleeps
 
@@ -329,10 +378,11 @@ emoji for the kind of event, and no two kinds share one:
 - A laptop, when the safeguard is off because the lid is open.
 - A plug, when the safeguard is off because the machine is on AC power.
 - A television, when the safeguard is off because the machine has no lid.
-- A shrug, when it cannot read the lid state, the power source, or the
-  wake time.
+- A shrug, when it cannot read the lid state, the power source, the wake
+  time, or the thermal pressure level.
 - Repeat arrows, when it finds the override cleared and sets it again.
-- A bar chart, for each sample under `-v`.
+- A bar chart, for each sample under `-v`, and for the first good sample
+  after a failed read.
 - A flame, when the machine is too hot and goes to sleep.
 - A moon, when the machine slept and chris-cafe stops.
 - A monkey, when chris-cafe loses the thermal reading and stops.
@@ -340,7 +390,7 @@ emoji for the kind of event, and no two kinds share one:
 - A padlock, when it turns the display off.
 - A cross, when COMMAND cannot run.
 - An exclamation mark, when the release of the override fails.
-- A light bulb, for the line that tells you what to do about it.
+- A light bulb, for the line that tells you what to do about a failure.
 
 Every one of these is an East Asian Wide code point, so the terminal
 advances two cells and the lines stay in one column. Keep that property

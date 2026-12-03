@@ -55,11 +55,11 @@ public struct Session {
             guardEmoji = event.kind
         case "❗":
             lastProblem = event.message
-            if event.message == "could not set the override again" {
+            if event.message.hasPrefix("could not set the override again") {
                 state = .uncertain
                 detail = "Keep-awake could not be restored. Lower Sails (turn off) or wait for a retry."
             }
-            if event.message == "sleep is still disabled" {
+            if event.message.hasPrefix("sleep is still disabled") {
                 releaseFailed = true
                 mayHoldOverride = true
                 state = .uncertain
